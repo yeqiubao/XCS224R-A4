@@ -8,6 +8,7 @@ Run the following commands from inside the submission directory:
 \begin{enumerate}[label=(\roman*)]
     \item \points{1ci}
     \begin{lstlisting}[language=bash]
+
 python -m goal_conditioned_rl.main --env=bit_flip --num_bits=6 --num_epochs=250 --her_type no_hindsight
 python -m goal_conditioned_rl.main --env=bit_flip --num_bits=6 --num_epochs=250 --her_type final
     \end{lstlisting}
