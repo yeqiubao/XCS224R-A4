@@ -1,6 +1,11 @@
 """Main training loop used for training both sawyer_main and bit flipping.
 """
 
+import os
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from torch import nn
@@ -10,6 +15,25 @@ from .replay_buffer import Buffer
 from .q_network import QNetwork
 from .run_episode import run_episode
 from .utils import HERType, update_target
+
+
+def _plot_reward_and_success(epochs, total_rewards, success_rates, out_path):
+    """Save total reward and success rate vs epoch to a single figure."""
+    fig, (ax_reward, ax_success) = plt.subplots(
+        2, 1, sharex=True, figsize=(8, 6), constrained_layout=True
+    )
+    ax_reward.plot(epochs, total_rewards, color="tab:blue")
+    ax_reward.set_ylabel("Total reward (epoch sum)")
+    ax_reward.set_title("Goal-conditioned DQN training")
+
+    ax_success.plot(epochs, success_rates, color="tab:green")
+    ax_success.set_ylabel("Success rate")
+    ax_success.set_xlabel("Epoch")
+    ax_success.set_ylim(-0.05, 1.05)
+
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
 
 def update_replay_buffer(
     replay_buffer,
@@ -44,9 +68,8 @@ def update_replay_buffer(
 
 
         if her_type == HERType.FINAL:
-            pass
             # relabel episode based on final state in episode
-            # Hint: Make sure you utilize .copy() to copy numpy arrays whenever needed. 
+            # Hint: Make sure you utilize .copy() to copy numpy arrays whenever needed.
 
             # get final goal
 
@@ -58,18 +81,25 @@ def update_replay_buffer(
             # add to buffer
 
             ### START CODE HERE ###
+            final_goal = episode_experience[-1][3].copy()
+            new_reward = env_reward_function(next_state, final_goal)
+            replay_buffer.add(
+                np.append(state, final_goal),
+                action,
+                new_reward,
+                np.append(next_state, final_goal),
+            )
             ### END CODE HERE ###
 
         elif her_type == HERType.FUTURE:
-            pass
             # future: relabel episode based on randomly sampled future state.
             # At each timestep t, relabel the goal with a randomly selected
             # timestep between t and the end of the episode
-            
+
             # for every transition, add num_relabeled transitions to the buffer
 
             # get random future goal
-            # Hint 1: We are currently at step 'timestep' out of a total of 
+            # Hint 1: We are currently at step 'timestep' out of a total of
             # 'len(episode_experience)' steps during this episode.
             # Hint 2: You can use np.random.randint to get a random integer without
             # any additional imports.
@@ -79,10 +109,19 @@ def update_replay_buffer(
             # add to replay buffer
 
             ### START CODE HERE ###
+            for _ in range(num_relabeled):
+                future_t = np.random.randint(timestep, len(episode_experience))
+                new_goal = episode_experience[future_t][3].copy()
+                new_reward = env_reward_function(next_state, new_goal)
+                replay_buffer.add(
+                    np.append(state, new_goal),
+                    action,
+                    new_reward,
+                    np.append(next_state, new_goal),
+                )
             ### END CODE HERE ###
 
         elif her_type == HERType.RANDOM:
-            pass
             # random: relabel episode based on a random state from the episode
 
             # for every transition, add num_relabeled transitions to the buffer
@@ -94,6 +133,16 @@ def update_replay_buffer(
             # add to replay buffer
 
             ### START CODE HERE ###
+            for _ in range(num_relabeled):
+                rand_t = np.random.randint(0, len(episode_experience))
+                new_goal = episode_experience[rand_t][0].copy()
+                new_reward = env_reward_function(next_state, new_goal)
+                replay_buffer.add(
+                    np.append(state, new_goal),
+                    action,
+                    new_reward,
+                    np.append(next_state, new_goal),
+                )
             ### END CODE HERE ###
 
 def train(
@@ -153,6 +202,10 @@ def train(
     # start by making Q-target and Q-policy the same
     update_target(model, target_model)
 
+    epoch_history = []
+    total_reward_history = []
+    success_rate_history = []
+
     # Run for a fixed number of epochs
     for epoch_idx in range(num_epochs):
         # total reward for the epoch
@@ -211,13 +264,24 @@ def train(
         # update target model by copying Q-policy to Q-target
         update_target(model, target_model)
 
+        mean_success = float(np.mean(successes))
+        epoch_history.append(epoch_idx)
+        total_reward_history.append(total_reward)
+        success_rate_history.append(mean_success)
+
         if epoch_idx % log_interval == 0:
             print(
-                f"Epoch: {epoch_idx} Cumulative reward: {total_reward} Success rate: {np.mean(successes)} Mean loss: {np.mean(losses)}" # pylint: disable=line-too-long
+                f"Epoch: {epoch_idx} Cumulative reward: {total_reward} Success rate: {mean_success} Mean loss: {np.mean(losses)}" # pylint: disable=line-too-long
             )
             writer.add_scalar(
                 "eval_metrics/total_reward", total_reward, epoch_idx)
             writer.add_scalar(
-                "eval_metrics/success_rate", np.mean(successes), epoch_idx)
+                "eval_metrics/success_rate", mean_success, epoch_idx)
             writer.add_scalar(
                 "train_metrics/td_loss", np.mean(losses), epoch_idx)
+
+    plot_path = os.path.join(writer.log_dir, "total_reward_success_rate.png")
+    _plot_reward_and_success(
+        epoch_history, total_reward_history, success_rate_history, plot_path
+    )
+    print(f"Saved reward/success plot to {plot_path}")

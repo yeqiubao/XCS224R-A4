@@ -32,7 +32,6 @@ def run_episode(
     state, goal_state = env.reset() # pylint: disable=unused-variable
 
     for _ in range(steps_per_episode):
-        pass
         # append goal state to input, and prepare for feeding to the q-network
         # Hint: state and goal_state are 1d numpy arrays of size (N,). After being
         # combined, you should have a 1d numpy array of size (2*N,)
@@ -61,6 +60,27 @@ def run_episode(
         # break the episode if done=True
 
         ### START CODE HERE ###
+        # QNetwork is trained on [observation || goal]; input_dim = 2 * N, not two separate vectors.
+        state_goal = np.concatenate([state, goal_state])
+        # Forward expects (batch, features); one transition → batch size 1. float32 matches training.
+        state_goal_batch = torch.as_tensor(
+            state_goal, dtype=torch.float32
+        ).unsqueeze(0)
+        q_values = q_net(state_goal_batch)
+        # Rollout policy is greedy: one Q per action, pick the largest (no exploration here).
+        action = int(torch.argmax(q_values, dim=1).item())
+
+        next_state, reward, done, info = env.step(action)
+        # HER/trainer need the goal that conditioned this step; reward as float for numpy scalars.
+        episode_experience.append(
+            (state, action, float(reward), next_state, goal_state)
+        )
+        episodic_return += float(reward)
+        state = next_state
+        # Success may occur on any timestep; keep True once the env reports it.
+        succeeded = succeeded or bool(info["successful_this_state"])
+        if done:
+            break  # Do not keep stepping after terminal (horizon or goal reached).
         ### END CODE HERE ###
 
     return episode_experience, episodic_return, succeeded

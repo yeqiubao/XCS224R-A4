@@ -161,8 +161,21 @@ class EncoderDecoder(Embedder, relabel.RewardLabeler):
         # batches of episodes of different lengths. You do not need to do
         # anything about this.
 
-        ### START CODE HERE ###
+        # ### START CODE HERE ###
+        # all_decoder_embeddings: (batch_size, episode_len + 1, embed_dim)
+        # id_embeddings: (batch_size, embed_dim)
+        
+        # Detach z to implement stop_gradient(z)
+        z_detached = id_embeddings.detach()
+        
+        # Expand z to match the sequence dimension of all_decoder_embeddings
+        # (batch_size, 1, embed_dim) -> (batch_size, episode_len + 1, embed_dim)
+        z_expanded = z_detached.unsqueeze(1)
+        
+        # Compute squared Euclidean distance: ||g_omega(tau_{:t}) - z||^2_2
+        decoder_context_loss = torch.sum((all_decoder_embeddings - z_expanded) ** 2, dim=-1)
         ### END CODE HERE ###
+
         # ********************************************************
         # ******************* YOUR CODE HERE *********************
         # ********************************************************
@@ -262,7 +275,16 @@ class EncoderDecoder(Embedder, relabel.RewardLabeler):
         # See Equation (5) of the DREAM paper if you're curious.
 
         ### START CODE HERE ###
+        # distances[batch][t] = ||stop_gradient(z) - g(tau_{:t})||^2_2
+        z_detached = id_embeddings.detach().unsqueeze(1)
+        distances = torch.sum((z_detached - all_decoder_embeddings) ** 2, dim=-1)
+        
+        # log q_omega is proportional to -distances
+        # rewards[batch][t] = (-distances[t+1]) - (-distances[t])
+        # This simplifies to: distances[t] - distances[t+1]
+        rewards = distances[:, :-1] - distances[:, 1:]
         ### END CODE HERE ###
+
         # ********************************************************
         # ******************* YOUR CODE HERE *********************
         # ********************************************************
